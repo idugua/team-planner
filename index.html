@@ -9,6 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="团队任务">
   <meta name="theme-color" content="#667eea">
+  <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><rect width='180' height='180' rx='36' fill='%23667eea'/><text x='90' y='115' text-anchor='middle' font-size='90' font-family='sans-serif'>📋</text></svg>">
   <!-- Supabase SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
@@ -829,7 +830,7 @@
 
   /* ==================== SUPABASE CONFIG ==================== */
   // 👇 部署前替换为你的 Supabase 项目 URL 和 anon key
-  const SUPABASE_URL = 'https://neqaykcmeaoxhxfbbbwt.supabase.co/rest/v1/';
+  const SUPABASE_URL = 'https://neqaykcmeaoxhxfbbbwt.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_tGFmylmbJsbfxaHuKOohow_UfwtiyUj';
   let supabase = null;
   let supabaseReady = false;
@@ -1423,39 +1424,9 @@
   }, 60000);
 
   /* ==================== PWA ==================== */
-  // Generate manifest
-  const manifest = {
-    name: '团队任务规划器', short_name: '团队任务', start_url: '.',
-    display: 'standalone', background_color: '#667eea', theme_color: '#667eea',
-    icons: [
-      { src: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192"><rect width="192" height="192" rx="38" fill="#667eea"/><text x="96" y="122" text-anchor="middle" font-size="96" font-family="sans-serif">📋</text></svg>'), sizes: '192x192', type: 'image/svg+xml' },
-      { src: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" rx="102" fill="#667eea"/><text x="256" y="326" text-anchor="middle" font-size="256" font-family="sans-serif">📋</text></svg>'), sizes: '512x512', type: 'image/svg+xml' }
-    ]
-  };
-  const manBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
-  const manLink = document.createElement('link');
-  manLink.rel = 'manifest'; manLink.href = URL.createObjectURL(manBlob);
-  document.head.appendChild(manLink);
-
   // Register service worker for offline caching
   if ('serviceWorker' in navigator) {
-    const swCode = `
-      const CACHE = 'team-planner-v4';
-      self.addEventListener('install', e => {
-        e.waitUntil(caches.open(CACHE).then(c => c.addAll(['.'])));
-        self.skipWaiting();
-      });
-      self.addEventListener('fetch', e => {
-        e.respondWith(
-          caches.match(e.request).then(r => r || fetch(e.request).then(res => {
-            if (res.ok) { const clone = res.clone(); caches.open(CACHE).then(c => c.put(e.request, clone)); }
-            return res;
-          }))
-        );
-      });
-    `;
-    const swBlob = new Blob([swCode], { type: 'application/javascript' });
-    navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+    navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 
   /* ==================== INIT ==================== */

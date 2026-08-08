@@ -1,0 +1,1491 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>团队任务规划器</title>
+  <!-- PWA -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="团队任务">
+  <meta name="theme-color" content="#667eea">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><rect width='180' height='180' rx='36' fill='%23667eea'/><text x='90' y='115' text-anchor='middle' font-size='90' font-family='sans-serif'>📋</text></svg>">
+  <!-- Supabase SDK -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body { height: 100%; overflow: hidden; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+        "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      display: flex;
+    }
+
+    /* ========== Main Layout ========== */
+    .app {
+      display: none;
+      width: 100%; height: 100%;
+      max-width: 1400px; margin: 0 auto;
+    }
+    .app.logged-in { display: flex; }
+
+    /* ========== Sidebar ========== */
+    .sidebar {
+      width: 210px;
+      flex-shrink: 0;
+      background: rgba(255,255,255,0.12);
+      backdrop-filter: blur(10px);
+      display: flex; flex-direction: column;
+      padding: 20px 0;
+      border-right: 1px solid rgba(255,255,255,0.15);
+      overflow-y: auto;
+    }
+    .sidebar-header {
+      padding: 8px 20px 16px;
+      font-size: 1.1rem; font-weight: 700; color: #fff;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .sidebar-list { list-style: none; flex: 1; }
+    .sidebar-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 11px 20px; cursor: pointer; transition: all 0.15s;
+      border-left: 3px solid transparent;
+      color: rgba(255,255,255,0.75);
+    }
+    .sidebar-item:hover { background: rgba(255,255,255,0.08); color: #fff; }
+    .sidebar-item.active {
+      background: rgba(255,255,255,0.18);
+      border-left-color: #fff;
+      color: #fff;
+    }
+    .sidebar-item .si-avatar {
+      width: 34px; height: 34px; border-radius: 50%;
+      background: rgba(255,255,255,0.2);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.9rem; font-weight: 700; flex-shrink: 0;
+      position: relative;
+    }
+    .sidebar-item.active .si-avatar { background: rgba(255,255,255,0.35); }
+    .sidebar-item .si-info { display: flex; flex-direction: column; min-width: 0; }
+    .sidebar-item .si-name { font-size: 0.95rem; font-weight: 500; }
+    .sidebar-item .si-role { font-size: 0.75rem; opacity: 0.7; }
+    .sidebar-item .si-badge {
+      position: absolute; top: -6px; right: -6px;
+      min-width: 18px; height: 18px; line-height: 18px;
+      font-size: 0.6rem; font-weight: 700;
+      background: #e74c3c; color: #fff; border-radius: 9px;
+      padding: 0 5px; text-align: center;
+      border: 2px solid #fff;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    }
+
+    /* ========== Main Content ========== */
+    .main {
+      flex: 1; display: flex; flex-direction: column;
+      padding: 20px 28px 16px;
+      overflow-y: auto; overflow-x: hidden;
+    }
+    .main-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding-bottom: 16px; flex-shrink: 0;
+    }
+    .main-header .mh-left {
+      display: flex; align-items: center; gap: 12px;
+    }
+    .main-header .mh-avatar {
+      width: 44px; height: 44px; border-radius: 50%;
+      background: rgba(255,255,255,0.25);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.1rem; font-weight: 700; color: #fff;
+      position: relative;
+    }
+    .main-header .mh-badge {
+      position: absolute; top: -6px; right: -6px;
+      min-width: 20px; height: 20px; line-height: 20px;
+      font-size: 0.65rem; font-weight: 700;
+      background: #e74c3c; color: #fff; border-radius: 10px;
+      padding: 0 6px; text-align: center;
+      border: 2px solid #fff;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    }
+    .main-header .mh-name { font-size: 1.3rem; font-weight: 700; color: #fff; }
+    .main-header .mh-role { font-size: 0.9rem; color: rgba(255,255,255,0.7); }
+    .main-header .mh-date { font-size: 0.9rem; color: rgba(255,255,255,0.75); text-align: right; }
+
+    /* Filter */
+    .filter-row {
+      display: flex; gap: 8px; padding-bottom: 14px; flex-shrink: 0;
+    }
+    .filter-row button {
+      padding: 7px 16px; border: 1px solid rgba(255,255,255,0.35); border-radius: 16px;
+      background: transparent; cursor: pointer; font-size: 0.85rem;
+      color: rgba(255,255,255,0.8); font-family: inherit; transition: all 0.15s;
+    }
+    .filter-row button:hover { border-color: #fff; color: #fff; }
+    .filter-row button.on { background: rgba(255,255,255,0.22); border-color: #fff; color: #fff; }
+
+    /* Task cards area */
+    .task-area { flex: 1; display: flex; flex-direction: column; gap: 12px; padding-bottom: 14px; }
+
+    /* ========== Task Card ========== */
+    .task-card {
+      background: #fff; border-radius: 12px;
+      box-shadow: 0 3px 14px rgba(0,0,0,0.09);
+      overflow: hidden; animation: fadeSlide 0.25s ease;
+    }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(-5px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .task-card-header {
+      display: flex; align-items: center; gap: 10px;
+      padding: 14px 18px; cursor: pointer; user-select: none;
+      border-bottom: 1px solid #f2f2f2;
+    }
+    .task-card-header .collapse-arrow {
+      font-size: 0.75rem; color: #bbb; transition: transform 0.2s;
+      flex-shrink: 0;
+    }
+    .task-card.collapsed .collapse-arrow { transform: rotate(-90deg); }
+    .task-card-header .task-icon { font-size: 1.2rem; flex-shrink: 0; }
+    .task-card-header .task-title {
+      flex: 1; font-size: 1rem; font-weight: 600; color: #333; word-break: break-word;
+    }
+    .task-card-header .task-meta {
+      font-size: 0.82rem; color: #aaa; flex-shrink: 0;
+    }
+    .task-card-header .task-delete {
+      width: 30px; height: 30px; border: none; border-radius: 6px;
+      background: transparent; cursor: pointer; font-size: 0.9rem;
+      color: #bbb; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+      transition: all 0.15s;
+    }
+    .task-card-header .task-delete:hover { background: #ffe8e8; color: #e74c3c; }
+    .task-card.collapsed .task-body { display: none; }
+
+    /* Task card done checkbox (in header) */
+    .task-check {
+      flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%;
+      border: 2px solid #d0d0d0; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.2s; background: #fff;
+    }
+    .task-check:hover { border-color: #764ba2; }
+    .task-check.done {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      border-color: transparent;
+    }
+    .task-check.done::after {
+      content: "✓"; color: #fff; font-size: 0.7rem; font-weight: 700;
+    }
+
+    /* Fully done task card */
+    .task-card.fully-done { opacity: 0.6; }
+    .task-card.fully-done .task-card-header { border-bottom-color: #e8e8e8; background: #fafafa; }
+    .task-card.fully-done .task-title { text-decoration: line-through; color: #aaa; }
+    .task-card.fully-done .task-meta { color: #4caf50; font-weight: 600; }
+
+    /* ========== Subtask List ========== */
+    .subtask-list { list-style: none; }
+    .subtask-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 11px 18px; border-bottom: 1px solid #fafafa;
+      transition: background 0.12s;
+    }
+    .subtask-item:last-child { border-bottom: none; }
+    .subtask-item:hover { background: #fdfdff; }
+    .subtask-item.overdue { background: #fff5f5; }
+    .subtask-item.overdue:hover { background: #ffefef; }
+    .subtask-item.done { background: #fafafa; }
+
+    .subtask-item .check {
+      flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%;
+      border: 2px solid #d0d0d0; cursor: pointer; position: relative;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.2s; background: #fff;
+    }
+    .subtask-item .check:hover { border-color: #764ba2; }
+    .subtask-item.done .check {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-color: transparent;
+    }
+    .subtask-item .check::after {
+      content: "✓"; color: #fff; font-size: 0.7rem; font-weight: 700;
+      opacity: 0; transition: opacity 0.2s;
+    }
+    .subtask-item.done .check::after { opacity: 1; }
+
+    .subtask-item .subtask-text {
+      flex: 1; font-size: 0.93rem; color: #333; word-break: break-word;
+    }
+    .subtask-item.overdue .subtask-text { color: #e74c3c; font-weight: 500; }
+    .subtask-item.done .subtask-text { text-decoration: line-through; color: #bbb; }
+
+    .subtask-item .subtask-deadline {
+      flex-shrink: 0; font-size: 0.8rem; font-weight: 500;
+      padding: 4px 10px; border-radius: 6px; white-space: nowrap;
+    }
+    .deadline-normal  { color: #888; background: #f3f4f6; }
+    .deadline-urgent  { color: #e67e22; background: #fff6ee; }
+    .deadline-overdue { color: #e74c3c; background: #fff0f0; font-weight: 600; }
+
+    .subtask-item .sub-delete {
+      width: 26px; height: 26px; border: none; border-radius: 4px;
+      background: transparent; cursor: pointer; font-size: 0.8rem;
+      color: #ccc; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+      transition: all 0.15s;
+    }
+    .subtask-item .sub-delete:hover { background: #ffe8e8; color: #e74c3c; }
+
+    /* Add subtask trigger */
+    .add-subtask-trigger {
+      display: flex; align-items: center; gap: 6px;
+      padding: 10px 18px; cursor: pointer; color: #aaa;
+      font-size: 0.88rem; transition: all 0.15s; user-select: none;
+    }
+    .add-subtask-trigger:hover { color: #667eea; background: #fafbff; }
+
+    /* ========== Add Task ========== */
+    .add-task-row {
+      display: flex; gap: 10px; flex-shrink: 0;
+    }
+    .add-task-row input {
+      flex: 1; min-width: 0; border: none; outline: none;
+      font-size: 0.95rem; padding: 14px 18px; border-radius: 10px;
+      color: #333; background: rgba(255,255,255,0.95);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06); font-family: inherit;
+    }
+    .add-task-row input::placeholder { color: #bbb; }
+    .add-task-row button {
+      padding: 14px 24px; border: none; border-radius: 10px;
+      background: rgba(255,255,255,0.95); color: #667eea;
+      font-size: 0.95rem; font-weight: 700; cursor: pointer;
+      white-space: nowrap; font-family: inherit;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06); transition: all 0.2s;
+    }
+    .add-task-row button:hover { background: #fff; }
+
+    /* ========== Footer ========== */
+    .footer {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 0 0; font-size: 0.85rem; color: rgba(255,255,255,0.8);
+      flex-shrink: 0; border-top: 1px solid rgba(255,255,255,0.12); margin-top: 4px;
+    }
+    .footer .stat-overdue { color: #ffb3b3; font-weight: 600; }
+
+    /* ========== MODAL OVERLAY ========== */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.45);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 100; animation: fadeIn 0.15s ease;
+    }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    .modal {
+      background: #fff; border-radius: 16px; padding: 28px 24px 20px;
+      width: 400px; max-width: 92vw;
+      box-shadow: 0 16px 48px rgba(0,0,0,0.25);
+      animation: popIn 0.2s ease;
+    }
+    @keyframes popIn { from { transform: scale(0.92); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    .modal h3 { font-size: 1.1rem; color: #333; margin-bottom: 20px; text-align: center; }
+    .modal label { display: block; font-size: 0.85rem; color: #888; margin-bottom: 6px; font-weight: 500; }
+    .modal input[type="text"] {
+      width: 100%; padding: 12px 14px; border: 2px solid #e8e8e8; border-radius: 10px;
+      font-size: 0.95rem; outline: none; color: #333; margin-bottom: 16px;
+      font-family: inherit; transition: border 0.2s;
+    }
+    .modal input[type="text"]:focus { border-color: #667eea; }
+    .modal input[type="date"] {
+      width: 100%; padding: 12px 14px; border: 2px solid #e8e8e8; border-radius: 10px;
+      font-size: 0.95rem; outline: none; color: #333; margin-bottom: 20px;
+      font-family: inherit; cursor: pointer; transition: border 0.2s;
+    }
+    .modal input[type="date"]:focus { border-color: #667eea; }
+    .modal .modal-btns { display: flex; gap: 10px; justify-content: flex-end; }
+    .modal .modal-btns button {
+      padding: 10px 24px; border: none; border-radius: 8px; font-size: 0.9rem;
+      cursor: pointer; font-weight: 600; font-family: inherit; transition: all 0.15s;
+    }
+    .modal .btn-cancel { background: #f0f0f0; color: #666; }
+    .modal .btn-cancel:hover { background: #e4e4e4; }
+    .modal .btn-primary {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: #fff;
+    }
+    .modal .btn-primary:hover { opacity: 0.9; }
+
+    /* Confirm dialog (smaller, for delete) */
+    .modal.confirm-dialog { width: 340px; padding: 24px 20px 18px; }
+    .modal.confirm-dialog p { font-size: 0.95rem; color: #333; margin-bottom: 18px; text-align: center; line-height: 1.5; }
+    .modal .btn-danger { background: #e74c3c; color: #fff; }
+    .modal .btn-danger:hover { background: #c0392b; }
+
+    /* Login / Register screens (full-screen standalone) */
+    .login-screen {
+      position: fixed; inset: 0; z-index: 1000;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .login-card {
+      background: #fff; border-radius: 20px; padding: 32px 28px 24px;
+      width: 460px; max-width: 94vw; max-height: 94vh; overflow-y: auto;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+    }
+    .login-title { font-size: 1.4rem; font-weight: 700; color: #333; text-align: center; margin-bottom: 4px; }
+    .login-subtitle { font-size: 0.85rem; color: #999; text-align: center; margin-bottom: 18px; }
+    .member-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+      margin-bottom: 16px;
+    }
+    .member-btn {
+      padding: 12px 6px; border: 2px solid #e8e8e8; border-radius: 12px;
+      background: #fafafa; cursor: pointer; font-size: 0.88rem; font-family: inherit;
+      color: #333; transition: all 0.15s; text-align: center;
+    }
+    .member-btn:hover { border-color: #667eea; background: #f4f3ff; color: #667eea; transform: translateY(-1px); }
+    .member-btn.selected {
+      border-color: #667eea; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: #fff; font-weight: 600;
+    }
+    .pin-row {
+      display: flex; gap: 8px; align-items: center; margin-bottom: 8px;
+    }
+    .pin-input-login {
+      flex: 1; min-width: 0; padding: 12px 14px; border: 2px solid #e8e8e8; border-radius: 10px;
+      font-size: 0.95rem; outline: none; font-family: inherit; letter-spacing: 4px;
+    }
+    .pin-input-login:focus { border-color: #667eea; }
+    .btn-primary-small {
+      flex-shrink: 0; padding: 12px 20px; border: none; border-radius: 10px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: #fff; font-size: 0.9rem; font-weight: 600; cursor: pointer;
+      font-family: inherit; transition: opacity 0.15s;
+    }
+    .btn-primary-small:hover { opacity: 0.9; }
+    .btn-primary-full {
+      width: 100%; padding: 12px; border: none; border-radius: 10px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: #fff; font-size: 0.95rem; font-weight: 600; cursor: pointer;
+      font-family: inherit; transition: opacity 0.15s; margin-top: 4px;
+    }
+    .btn-primary-full:hover { opacity: 0.9; }
+    .pin-hint { font-size: 0.75rem; color: #aaa; text-align: center; margin-top: 10px; }
+    .pin-hint.error { color: #e74c3c; }
+    .pin-hint a { color: #667eea; text-decoration: none; }
+    .pin-hint a:hover { text-decoration: underline; }
+
+    /* Empty */
+    .empty-state {
+      text-align: center; padding: 48px 20px; color: #ccc; font-size: 1rem;
+    }
+
+    /* ========== Role-based permission hiding ========== */
+    body.role-viewer #addTaskRow,
+    body.role-viewer .task-delete,
+    body.role-viewer .sub-delete,
+    body.role-viewer .add-subtask-trigger,
+    body.role-viewer .task-check,
+    body.role-viewer .subtask-item .check { display: none !important; }
+
+    /* ========== Responsive ========== */
+    @media (max-width: 700px) {
+      .sidebar { width: 130px; padding: 14px 0; }
+      .sidebar-header { padding: 4px 12px 12px; font-size: 0.9rem; }
+      .sidebar-item { padding: 10px 12px; gap: 6px; }
+      .sidebar-item .si-avatar { width: 28px; height: 28px; font-size: 0.75rem; }
+      .sidebar-item .si-name { font-size: 0.82rem; }
+      .sidebar-item .si-role { font-size: 0.68rem; }
+      .sidebar-item .si-badge { min-width: 16px; height: 16px; line-height: 16px; font-size: 0.55rem; padding: 0 4px; top: -4px; right: -4px; }
+      .main-header .mh-badge { min-width: 18px; height: 18px; line-height: 18px; font-size: 0.6rem; padding: 0 5px; top: -5px; right: -5px; }
+      .main { padding: 14px 14px 10px; }
+      .main-header .mh-name { font-size: 1.1rem; }
+      .task-card-header { padding: 10px 14px; }
+      .task-card-header .task-title { font-size: 0.9rem; }
+      .subtask-item { padding: 9px 14px; gap: 8px; }
+      .subtask-item .subtask-text { font-size: 0.85rem; }
+      .login-card { width: 96vw; padding: 20px 14px 16px; }
+      .member-grid { grid-template-columns: repeat(2, 1fr); gap: 6px; }
+      .member-btn { padding: 8px 6px; font-size: 0.82rem; }
+      .pin-row { flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="app">
+  <!-- ====== SIDEBAR ====== -->
+  <div class="sidebar">
+    <div class="sidebar-header">📋 团队任务</div>
+    <ul class="sidebar-list" id="sidebarList"></ul>
+  </div>
+
+  <!-- ====== MAIN ====== -->
+  <div class="main">
+    <div class="main-header">
+      <div class="mh-left">
+        <div class="mh-avatar" id="mainAvatar">👥</div>
+        <div>
+          <div class="mh-name" id="mainName">团队总览</div>
+          <div class="mh-role" id="mainRole">全部成员</div>
+        </div>
+      </div>
+      <div class="mh-date" id="dateDisplay"></div>
+    </div>
+
+    <div class="filter-row" id="filterRow">
+      <button class="on" data-show="pending">⏳ 未完成</button>
+      <button data-show="all">📋 全部</button>
+      <button data-show="done">✅ 已完成</button>
+    </div>
+
+    <div class="task-area" id="taskArea"></div>
+
+    <div class="add-task-row" id="addTaskRow">
+      <input type="text" id="addTaskInput" placeholder="添加新的负责事项…" maxlength="100">
+      <button id="addTaskBtn">＋ 添加</button>
+    </div>
+
+    <div class="footer" id="footer"></div>
+  </div>
+</div>
+
+<!-- ====== SUBTASK MODAL ====== -->
+<div class="modal-overlay" id="subtaskModalOverlay" style="display:none">
+  <div class="modal" id="subtaskModal">
+    <h3>✏️ 添加小分支</h3>
+    <label>任务内容</label>
+    <input type="text" id="subtaskTextInput" placeholder="输入小分支描述…" maxlength="150">
+    <label>截止日期</label>
+    <input type="date" id="subtaskDateInput">
+    <div class="modal-btns">
+      <button class="btn-cancel" id="subtaskCancel">取消</button>
+      <button class="btn-primary" id="subtaskConfirm">确认添加</button>
+    </div>
+  </div>
+</div>
+
+<!-- ====== CONFIRM DELETE MODAL ====== -->
+<div class="modal-overlay" id="confirmModalOverlay" style="display:none">
+  <div class="modal confirm-dialog">
+    <p id="confirmMsg"></p>
+    <div class="modal-btns">
+      <button class="btn-cancel" id="confirmCancel">取消</button>
+      <button class="btn-danger" id="confirmOk">确认删除</button>
+    </div>
+  </div>
+</div>
+
+<!-- ====== LOGIN SCREEN ====== -->
+<div class="login-screen" id="loginScreen">
+  <div class="login-card">
+    <div class="login-title">📋 团队任务规划器</div>
+    <p class="login-subtitle" id="loginSubtitle">选择你的身份并输入PIN码</p>
+    <div class="member-grid" id="memberGrid"></div>
+    <div class="pin-row" id="pinRow">
+      <input type="password" id="pinInput" class="pin-input-login" placeholder="输入PIN码" maxlength="8" autocomplete="off">
+      <button class="btn-primary-small" id="pinConfirmBtn">登录</button>
+    </div>
+    <p class="pin-hint" id="pinHint"></p>
+    <p class="pin-hint" style="margin-top:6px;"><a href="#" id="goRegister">🔐 首次使用？注册PIN码</a></p>
+  </div>
+</div>
+
+<!-- ====== REGISTER SCREEN ====== -->
+<div class="login-screen" id="registerScreen" style="display:none">
+  <div class="login-card">
+    <div class="login-title">🔐 首次注册</div>
+    <p class="login-subtitle">请选择你的身份并设置PIN码</p>
+    <div class="member-grid" id="regMemberGrid"></div>
+    <div class="pin-row">
+      <input type="password" id="regPinInput" class="pin-input-login" placeholder="设置PIN码（4-8位）" maxlength="8" autocomplete="off">
+    </div>
+    <div class="pin-row">
+      <input type="password" id="regPinConfirm" class="pin-input-login" placeholder="再次输入PIN码" maxlength="8" autocomplete="off">
+    </div>
+    <button class="btn-primary-full" id="regConfirmBtn">确认注册</button>
+    <p class="pin-hint" id="regHint"></p>
+    <p class="pin-hint" style="margin-top:8px;"><a href="#" id="backToLogin">← 已有PIN码？返回登录</a></p>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ==================== DATA ==================== */
+  const MEMBERS = [
+    { id: 'lv',    name: '吕贤汭', role: '组长',     initial: '吕', tier: 'admin' },
+    { id: 'wang',  name: '王家瑞', role: '项目管理', initial: '王', tier: 'editor' },
+    { id: 'li',    name: '李一淇', role: '副组长',   initial: '李', tier: 'editor' },
+    { id: 'tao',   name: '陶子涵', role: '成员',     initial: '陶', tier: 'viewer' },
+    { id: 'lix',   name: '李暄妍', role: '成员',     initial: '暄', tier: 'viewer' },
+    { id: 'zhao',  name: '赵文博', role: '成员',     initial: '赵', tier: 'viewer' },
+    { id: 'wangx', name: '王鑫喆', role: '成员',     initial: '喆', tier: 'viewer' },
+    { id: 'chen',  name: '陈科',   role: '成员',     initial: '陈', tier: 'viewer' },
+  ];
+
+  const STORAGE_KEY = 'team_planner_v2_data';
+  const IDENTITY_KEY = 'team_planner_identity';
+
+  function currentIdentity() {
+    try {
+      const raw = sessionStorage.getItem(IDENTITY_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) { return null; }
+  }
+
+  function hasPermission(action) {
+    const ident = currentIdentity();
+    if (!ident) return false;
+    // admin and editor have full access
+    if (ident.tier === 'admin' || ident.tier === 'editor') return true;
+    // viewer has no permissions at all — read-only
+    return false;
+  }
+
+  function isAdminLike() {
+    const ident = currentIdentity();
+    return ident && (ident.tier === 'admin' || ident.tier === 'editor');
+  }
+
+  let state = {
+    currentMemberId: 'lv', // default to first member
+    tasks: [],
+    collapsedCards: {},
+    showFilter: 'pending',
+    // Subtask modal state
+    subtaskModal: { visible: false, taskId: null },
+  };
+
+  /* ==================== HELPERS ==================== */
+  function todayStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  }
+  function formatDate(dateStr) {
+    if (!dateStr) return '';
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return `${m}月${d}日`;
+  }
+  function parseDate(str) {
+    const [y,m,d] = str.split('-').map(Number);
+    return new Date(y, m-1, d, 12, 0, 0);
+  }
+  function daysBetween(a, b) {
+    return Math.floor((parseDate(a) - parseDate(b)) / 86400000);
+  }
+  function getMember(id) { return MEMBERS.find(m => m.id === id); }
+
+  function getDeadlineInfo(subtask) {
+    if (!subtask.deadline) return { cls: 'deadline-normal', text: '无截止日期' };
+    const dateLabel = formatDate(subtask.deadline);
+    if (subtask.done) return { cls: '', text: dateLabel };
+    const days = daysBetween(subtask.deadline, todayStr());
+    if (days < 0) return { cls: 'deadline-overdue', text: `🔴 ${dateLabel} · 超 ${-days} 天` };
+    if (days === 0) return { cls: 'deadline-urgent', text: `⚠ ${dateLabel} · 今天截止` };
+    if (days === 1) return { cls: 'deadline-urgent', text: `⚠ ${dateLabel} · 明天截止` };
+    if (days <= 3) return { cls: 'deadline-urgent', text: `⚠ ${dateLabel} · 剩 ${days} 天` };
+    return { cls: 'deadline-normal', text: `${dateLabel} · 剩 ${days} 天` };
+  }
+
+  function countOverdue(memberId) {
+    let count = 0;
+    const today = todayStr();
+    for (const t of state.tasks) {
+      if (t.memberId !== memberId) continue;
+      for (const s of t.subtasks) {
+        if (!s.done && s.deadline && s.deadline < today) count++;
+      }
+    }
+    return count;
+  }
+
+  function countPendingBranches(memberId) {
+    let count = 0;
+    const tasks = memberId === 'all'
+      ? state.tasks
+      : state.tasks.filter(t => t.memberId === memberId);
+    for (const t of tasks) {
+      if (t.done) continue;
+      for (const s of t.subtasks) {
+        if (!s.done) count++;
+      }
+    }
+    return count;
+  }
+
+  function countStats(memberId) {
+    let total = 0, done = 0, overdue = 0;
+    const tasks = memberId === 'all'
+      ? state.tasks
+      : state.tasks.filter(t => t.memberId === memberId);
+    const today = todayStr();
+    for (const t of tasks) {
+      for (const s of t.subtasks) {
+        total++;
+        if (s.done) done++;
+        else if (s.deadline && s.deadline < today) overdue++;
+      }
+    }
+    return { total, done, pending: total - done, overdue };
+  }
+
+  /* ==================== AUTH / LOGIN ==================== */
+  function pinStorageKey(memberId) {
+    return 'team_planner_pin_' + memberId;
+  }
+
+  function hashPin(pin) {
+    // Simple hash that works everywhere (including file://)
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < pin.length; i++) {
+      const ch = pin.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
+    h1 = Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
+    h2 = Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36);
+  }
+
+  function memberHasPin(memberId) {
+    return !!localStorage.getItem(pinStorageKey(memberId));
+  }
+
+  function doLogout() {
+    sessionStorage.removeItem(IDENTITY_KEY);
+    document.body.className = '';
+    document.querySelector('.app').classList.remove('logged-in');
+    $('sidebarList').innerHTML = '';
+    $('taskArea').innerHTML = '';
+    $('footer').innerHTML = '';
+    $('mainName').textContent = '';
+    $('mainRole').textContent = '';
+    $('mainAvatar').textContent = '👥';
+    selectedLoginMember = null;
+    $('loginScreen').style.display = 'flex';
+    $('registerScreen').style.display = 'none';
+    renderLogin();
+  }
+
+  function applyIdentity(ident) {
+    sessionStorage.setItem(IDENTITY_KEY, JSON.stringify(ident));
+    document.body.className = ident.tier === 'viewer' ? 'role-viewer' : 'role-admin';
+    $('loginScreen').style.display = 'none';
+    $('registerScreen').style.display = 'none';
+    document.querySelector('.app').classList.add('logged-in');
+    state.currentMemberId = ident.memberId;
+    renderAll();
+    if (!(ident.tier === 'viewer')) {
+      setTimeout(() => $('addTaskInput').focus(), 200);
+    }
+  }
+
+  let selectedLoginMember = null;
+
+  function renderLogin() {
+    $('loginScreen').style.display = 'flex';
+    $('registerScreen').style.display = 'none';
+    selectedLoginMember = null;
+
+    // Render member grid
+    const grid = $('memberGrid');
+    grid.innerHTML = '';
+    MEMBERS.forEach(m => {
+      const btn = document.createElement('button');
+      btn.className = 'member-btn';
+      btn.dataset.memberId = m.id;
+      btn.textContent = m.name;
+      btn.addEventListener('click', () => {
+        grid.querySelectorAll('.member-btn').forEach(b => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        selectedLoginMember = m;
+        $('pinInput').focus();
+        $('pinHint').textContent = memberHasPin(m.id)
+          ? `输入 ${m.name} 的PIN码`
+          : `${m.name} 还未注册，请先注册`;
+        $('pinHint').className = 'pin-hint';
+      });
+      grid.appendChild(btn);
+    });
+
+    $('pinInput').value = '';
+    $('pinHint').textContent = '请先选择你的身份';
+    $('pinHint').className = 'pin-hint';
+    $('loginSubtitle').textContent = '选择你的身份并输入PIN码';
+
+    $('pinConfirmBtn').onclick = function() {
+      const pin = $('pinInput').value.trim();
+      if (!selectedLoginMember) {
+        $('pinHint').textContent = '请先在上方选择你的身份';
+        $('pinHint').className = 'pin-hint error';
+        return;
+      }
+      if (!pin || pin.length < 4) {
+        $('pinHint').textContent = 'PIN码至少4位';
+        $('pinHint').className = 'pin-hint error';
+        return;
+      }
+      const key = pinStorageKey(selectedLoginMember.id);
+      const storedHash = localStorage.getItem(key);
+      if (!storedHash) {
+        $('pinHint').textContent = selectedLoginMember.name + ' 还未注册，请点击下方链接注册';
+        $('pinHint').className = 'pin-hint error';
+        return;
+      }
+      if (hashPin(pin) !== storedHash) {
+        $('pinHint').textContent = 'PIN码错误，请重试';
+        $('pinHint').className = 'pin-hint error';
+        $('pinInput').value = '';
+        return;
+      }
+      applyIdentity({ memberId: selectedLoginMember.id, tier: selectedLoginMember.tier, name: selectedLoginMember.name });
+    };
+
+    $('pinInput').onkeydown = function(e) {
+      if (e.key === 'Enter') $('pinConfirmBtn').click();
+    };
+
+    $('goRegister').onclick = function(e) {
+      e.preventDefault();
+      renderRegister();
+    };
+  }
+
+  function renderRegister() {
+    $('loginScreen').style.display = 'none';
+    $('registerScreen').style.display = 'flex';
+    let regSelectedMember = null;
+
+    // Render member grid for registration
+    const grid = $('regMemberGrid');
+    grid.innerHTML = '';
+    MEMBERS.forEach(m => {
+      const btn = document.createElement('button');
+      btn.className = 'member-btn';
+      btn.textContent = m.name;
+      btn.addEventListener('click', () => {
+        grid.querySelectorAll('.member-btn').forEach(b => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        regSelectedMember = m;
+        $('regHint').textContent = memberHasPin(m.id)
+          ? `⚠ ${m.name} 已注册过，请返回登录`
+          : `正在为 ${m.name} 设置PIN码`;
+        $('regHint').className = 'pin-hint' + (memberHasPin(m.id) ? ' error' : '');
+        $('regPinInput').focus();
+      });
+      grid.appendChild(btn);
+    });
+
+    $('regPinInput').value = '';
+    $('regPinConfirm').value = '';
+    $('regHint').textContent = '请先选择你的身份';
+    $('regHint').className = 'pin-hint';
+
+    $('regConfirmBtn').onclick = function() {
+      if (!regSelectedMember) {
+        $('regHint').textContent = '请先在上方选择你的身份';
+        $('regHint').className = 'pin-hint error';
+        return;
+      }
+      if (memberHasPin(regSelectedMember.id)) {
+        $('regHint').textContent = regSelectedMember.name + ' 已注册过，请返回登录';
+        $('regHint').className = 'pin-hint error';
+        return;
+      }
+      const pin = $('regPinInput').value.trim();
+      const pin2 = $('regPinConfirm').value.trim();
+      if (!pin || pin.length < 4) {
+        $('regHint').textContent = 'PIN码至少4位';
+        $('regHint').className = 'pin-hint error';
+        return;
+      }
+      if (pin !== pin2) {
+        $('regHint').textContent = '两次输入的PIN码不一致';
+        $('regHint').className = 'pin-hint error';
+        return;
+      }
+      // Save and auto-login
+      localStorage.setItem(pinStorageKey(regSelectedMember.id), hashPin(pin));
+      applyIdentity({ memberId: regSelectedMember.id, tier: regSelectedMember.tier, name: regSelectedMember.name });
+    };
+
+    $('regPinInput').onkeydown = function(e) {
+      if (e.key === 'Enter') $('regPinConfirm').focus();
+    };
+    $('regPinConfirm').onkeydown = function(e) {
+      if (e.key === 'Enter') $('regConfirmBtn').click();
+    };
+
+    // Back to login link
+    $('backToLogin').onclick = function(e) {
+      e.preventDefault();
+      renderLogin();
+    };
+  }
+
+  /* ==================== SUPABASE CONFIG ==================== */
+  // 👇 部署前替换为你的 Supabase 项目 URL 和 anon key
+  const SUPABASE_URL = 'https://neqaykcmeaoxhxfbbbwt.supabase.co/rest/v1/';
+  const SUPABASE_KEY = 'sb_publishable_tGFmylmbJsbfxaHuKOohow_UfwtiyUj';
+  let supabase = null;
+  let supabaseReady = false;
+
+  if (SUPABASE_URL && SUPABASE_KEY && window.supabase) {
+    supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    supabaseReady = true;
+  }
+
+  /* ==================== PERSISTENCE ==================== */
+  function migrateData(data) {
+    return (data || []).map(t => {
+      if (t.done === undefined) t.done = false;
+      if (t.completedBy === undefined) t.completedBy = null;
+      t.subtasks = (t.subtasks || []).map(s => {
+        if (s.deadline === undefined) s.deadline = '';
+        if (s.completedBy === undefined) s.completedBy = null;
+        return s;
+      });
+      return t;
+    });
+  }
+
+  async function load() {
+    // Try Supabase first
+    if (supabaseReady) {
+      try {
+        const { data, error } = await supabase
+          .from('team_state')
+          .select('tasks,collapsed_cards,current_member_id,show_filter')
+          .eq('id', 1)
+          .single();
+        if (!error && data) {
+          state.tasks = migrateData(data.tasks || []);
+          state.collapsedCards = data.collapsed_cards || {};
+          state.currentMemberId = data.current_member_id || 'lv';
+          state.showFilter = data.show_filter || 'pending';
+          return;
+        }
+      } catch (_) {}
+    }
+    // Fallback to localStorage
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const d = JSON.parse(raw);
+        state.tasks = migrateData(d.tasks || []);
+        state.collapsedCards = d.collapsedCards || {};
+        state.currentMemberId = d.currentMemberId || 'lv';
+        state.showFilter = d.showFilter || 'pending';
+      }
+    } catch (_) {}
+  }
+
+  async function save() {
+    const payload = {
+      tasks: state.tasks,
+      collapsed_cards: state.collapsedCards,
+      current_member_id: state.currentMemberId,
+      show_filter: state.showFilter,
+    };
+    // Save to Supabase
+    if (supabaseReady) {
+      try {
+        await supabase.from('team_state').upsert({ id: 1, ...payload, updated_at: new Date().toISOString() });
+      } catch (_) {}
+    }
+    // Always save to localStorage as backup
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      tasks: state.tasks,
+      collapsedCards: state.collapsedCards,
+      currentMemberId: state.currentMemberId,
+      showFilter: state.showFilter,
+    }));
+  }
+
+  function subscribeToChanges() {
+    if (!supabaseReady) return;
+    try {
+      supabase
+        .channel('team_state_changes')
+        .on('postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'team_state', filter: 'id=eq.1' },
+          (payload) => {
+            const d = payload.new;
+            if (!d) return;
+            // Ignore our own saves (within 500ms) to prevent render loop
+            if (d.updated_at && Date.now() - new Date(d.updated_at).getTime() < 500) return;
+            const ident = currentIdentity();
+            if (!ident) return; // not logged in, ignore
+            state.tasks = migrateData(d.tasks || []);
+            state.collapsedCards = d.collapsed_cards || {};
+            // Don't change which member we're viewing
+            state.showFilter = d.show_filter || 'pending';
+            renderAll();
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({
+              tasks: state.tasks,
+              collapsedCards: state.collapsedCards,
+              currentMemberId: state.currentMemberId,
+              showFilter: state.showFilter,
+            }));
+          }
+        )
+        .subscribe();
+    } catch (_) {}
+  }
+
+  /* ==================== DOM REFS ==================== */
+  const $ = id => document.getElementById(id);
+  const sidebarList = $('sidebarList');
+  const mainAvatar = $('mainAvatar');
+  const mainName = $('mainName');
+  const mainRole = $('mainRole');
+  const dateDisplay = $('dateDisplay');
+  const taskArea = $('taskArea');
+  const footer = $('footer');
+  const addTaskRow = $('addTaskRow');
+  const addTaskInput = $('addTaskInput');
+
+  dateDisplay.textContent = new Date().toLocaleDateString('zh-CN', {
+    year: 'numeric', month: 'long', day: 'numeric', weekday: 'long'
+  });
+
+  /* ==================== SIDEBAR ==================== */
+  function renderSidebar() {
+    sidebarList.innerHTML = '';
+    const ident = currentIdentity();
+    const isViewer = ident && ident.tier === 'viewer';
+
+    // For viewers, only show their own entry
+    const visibleMembers = isViewer
+      ? MEMBERS.filter(m => m.id === ident.memberId)
+      : MEMBERS;
+
+    visibleMembers.forEach(m => {
+      const li = document.createElement('li');
+      li.className = 'sidebar-item' + (state.currentMemberId === m.id ? ' active' : '');
+      const pending = countPendingBranches(m.id);
+      li.innerHTML = `
+        <div class="si-avatar">${m.initial}${pending > 0 ? `<span class="si-badge">${pending}</span>` : ''}</div>
+        <div class="si-info">
+          <span class="si-name">${m.name}</span>
+          <span class="si-role">${m.role}</span>
+        </div>
+      `;
+      li.addEventListener('click', () => switchMember(m.id));
+      sidebarList.appendChild(li);
+    });
+
+    // "全部" at bottom — only for admin/editor
+    if (!isViewer) {
+      const allLi = document.createElement('li');
+      allLi.className = 'sidebar-item all-item' + (state.currentMemberId === 'all' ? ' active' : '');
+      const totalPending = countPendingBranches('all');
+      allLi.innerHTML = `
+        <div class="si-avatar">👥${totalPending > 0 ? `<span class="si-badge">${totalPending}</span>` : ''}</div>
+        <div class="si-info">
+          <span class="si-name">全部总览</span>
+          <span class="si-role">所有成员</span>
+        </div>
+      `;
+      allLi.addEventListener('click', () => switchMember('all'));
+      sidebarList.appendChild(allLi);
+    }
+
+  }
+
+  function switchMember(id) {
+    const ident = currentIdentity();
+    // Viewer can only see their own tasks
+    if (ident && ident.tier === 'viewer' && id !== ident.memberId) return;
+    state.currentMemberId = id;
+    renderAll();
+    save();
+  }
+
+  /* ==================== RENDER ALL ==================== */
+  function renderAll() {
+    renderSidebar();
+    renderMainHeader();
+    renderFilterButtons();
+    renderTaskArea();
+    renderFooter();
+  }
+
+  function renderMainHeader() {
+    if (state.currentMemberId === 'all') {
+      const totalPending = countPendingBranches('all');
+      mainAvatar.innerHTML = `👥${totalPending > 0 ? `<span class="mh-badge">${totalPending}</span>` : ''}`;
+      mainName.textContent = '团队总览';
+      mainRole.textContent = '全部成员';
+      addTaskRow.style.display = 'none';
+    } else {
+      const m = getMember(state.currentMemberId);
+      if (!m) return;
+      const pending = countPendingBranches(state.currentMemberId);
+      mainAvatar.innerHTML = `${m.initial}${pending > 0 ? `<span class="mh-badge">${pending}</span>` : ''}`;
+      mainName.textContent = m.name;
+      mainRole.textContent = m.role;
+      addTaskRow.style.display = 'flex';
+      addTaskInput.placeholder = `为${m.name}添加新的负责事项…`;
+    }
+  }
+
+  function renderFilterButtons() {
+    const btns = document.querySelectorAll('#filterRow button');
+    btns.forEach(b => b.classList.toggle('on', b.dataset.show === state.showFilter));
+  }
+
+  /* ==================== RENDER TASK AREA ==================== */
+  function renderTaskArea() {
+    taskArea.innerHTML = '';
+
+    // Helper: filter tasks by current showFilter
+    function filterByDone(tasks) {
+      if (state.showFilter === 'pending') return tasks.filter(t => !t.done);
+      if (state.showFilter === 'done')   return tasks.filter(t => t.done);
+      return tasks; // 'all'
+    }
+
+    if (state.currentMemberId === 'all') {
+      // Overview: show each member's tasks grouped
+      let anyTasks = false;
+      MEMBERS.forEach(m => {
+        let memberTasks = state.tasks.filter(t => t.memberId === m.id);
+        memberTasks = filterByDone(memberTasks);
+        if (memberTasks.length === 0) return;
+        anyTasks = true;
+
+        // Section header
+        const stats = countStats(m.id);
+        const sectionDiv = document.createElement('div');
+        sectionDiv.style.cssText = 'margin-bottom:4px;';
+
+        const secHeader = document.createElement('div');
+        secHeader.style.cssText = `
+          display:flex;align-items:center;gap:8px;padding:8px 0 6px;
+          font-weight:600;font-size:0.95rem;color:rgba(255,255,255,0.9);
+        `;
+        secHeader.innerHTML = `
+          <span style="background:rgba(255,255,255,0.2);width:28px;height:28px;border-radius:50%;
+            display:inline-flex;align-items:center;justify-content:center;font-size:0.75rem;font-weight:700;">${m.initial}</span>
+          ${m.name} · ${m.role}
+          <span style="font-weight:400;font-size:0.8rem;opacity:0.7;margin-left:auto;">
+            ${stats.pending}待办 ${stats.overdue > 0 ? '🔴'+stats.overdue+'超期' : ''}
+          </span>
+        `;
+        sectionDiv.appendChild(secHeader);
+
+        memberTasks.forEach(task => {
+          sectionDiv.appendChild(buildTaskCard(task));
+        });
+        taskArea.appendChild(sectionDiv);
+      });
+      if (!anyTasks) {
+        taskArea.innerHTML = '<div class="empty-state">👥 还没有任务，点击左侧成员开始规划吧～</div>';
+      }
+    } else {
+      // Single member
+      const allMemberTasks = state.tasks.filter(t => t.memberId === state.currentMemberId);
+      let memberTasks = filterByDone(allMemberTasks);
+      if (memberTasks.length === 0) {
+        const m = getMember(state.currentMemberId);
+        let msg;
+        if (allMemberTasks.length === 0) {
+          msg = `✨ ${m.name}还没有任务，在下方添加吧～`;
+        } else if (state.showFilter === 'pending') {
+          msg = `🎉 ${m.name}的所有负责事项都已完成！`;
+        } else if (state.showFilter === 'done') {
+          msg = `📌 ${m.name}还没有已完成的负责事项`;
+        } else {
+          msg = `✨ ${m.name}还没有任务，在下方添加吧～`;
+        }
+        taskArea.innerHTML = `<div class="empty-state">${msg}</div>`;
+        return;
+      }
+      memberTasks.forEach(task => {
+        taskArea.appendChild(buildTaskCard(task));
+      });
+    }
+  }
+
+  function buildTaskCard(task) {
+    // Ensure task.done exists (backward compat)
+    if (task.done === undefined) task.done = false;
+
+    const card = document.createElement('div');
+    card.className = 'task-card';
+    if (state.collapsedCards[task.id]) card.classList.add('collapsed');
+    if (task.done) card.classList.add('fully-done');
+
+    const total = task.subtasks.length;
+    const pending = task.subtasks.filter(s => !s.done).length;
+
+    // Header
+    const header = document.createElement('div');
+    header.className = 'task-card-header';
+
+    const arrow = document.createElement('span');
+    arrow.className = 'collapse-arrow';
+    arrow.textContent = '▼';
+
+    // Task done checkbox (manual toggle)
+    const taskCheck = document.createElement('span');
+    taskCheck.className = 'task-check' + (task.done ? ' done' : '');
+    taskCheck.title = task.done ? '标记为未完成' : '标记为已完成';
+    taskCheck.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!hasPermission('toggle_task')) return;
+      task.done = !task.done;
+      task.completedBy = task.done ? currentIdentity().name : null;
+      renderAll();
+      save();
+    });
+
+    const icon = document.createElement('span');
+    icon.className = 'task-icon';
+    icon.textContent = task.done ? '✅' : '📌';
+
+    const title = document.createElement('span');
+    title.className = 'task-title';
+    title.textContent = task.title;
+
+    const meta = document.createElement('span');
+    meta.className = 'task-meta';
+    if (task.done && task.completedBy) {
+      meta.textContent = `✅ ${task.completedBy} · ${total}/${total}`;
+    } else if (task.done) {
+      meta.textContent = `✅ ${total}/${total}`;
+    } else {
+      meta.textContent = total ? `${pending}/${total}` : '';
+    }
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'task-delete';
+    delBtn.textContent = '✕';
+    delBtn.title = '删除此任务';
+
+    header.appendChild(arrow);
+    header.appendChild(taskCheck);
+    header.appendChild(icon);
+    header.appendChild(title);
+    header.appendChild(meta);
+    header.appendChild(delBtn);
+
+    // Click: collapse/expand (but not on checkbox or delete)
+    header.addEventListener('click', (e) => {
+      if (e.target === delBtn || e.target === taskCheck) return;
+      state.collapsedCards[task.id] = !state.collapsedCards[task.id];
+      renderAll();
+      save();
+    });
+
+    // Delete: use confirm modal
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!hasPermission('delete_task')) return;
+      showConfirm(`确定删除"${task.title}"及其所有小分支吗？`, () => {
+        state.tasks = state.tasks.filter(t => t.id !== task.id);
+        renderAll();
+        save();
+      });
+    });
+
+    card.appendChild(header);
+
+    // Body
+    const body = document.createElement('div');
+    body.className = 'task-body';
+
+    // Subtask list
+    const list = document.createElement('div');
+    list.className = 'subtask-list';
+
+    let visibleSubtasks = task.subtasks;
+    if (state.showFilter === 'pending') {
+      visibleSubtasks = task.subtasks.filter(s => !s.done);
+    } else if (state.showFilter === 'done') {
+      visibleSubtasks = task.subtasks.filter(s => s.done);
+    }
+
+    visibleSubtasks.forEach(st => {
+      const item = document.createElement('div');
+      item.className = 'subtask-item';
+      if (st.done) item.classList.add('done');
+      const info = getDeadlineInfo(st);
+      if (info.cls === 'deadline-overdue') item.classList.add('overdue');
+
+      const check = document.createElement('span');
+      check.className = 'check';
+      check.addEventListener('click', e => {
+        e.stopPropagation();
+        if (!hasPermission('toggle_subtask')) return;
+        st.done = !st.done;
+        st.completedBy = st.done ? currentIdentity().name : null;
+        renderAll();
+        save();
+      });
+
+      const text = document.createElement('span');
+      text.className = 'subtask-text';
+      text.textContent = st.done && st.completedBy ? `${st.text} · ✅ ${st.completedBy}` : st.text;
+
+      const deadline = document.createElement('span');
+      deadline.className = 'subtask-deadline ' + info.cls;
+      deadline.textContent = st.done ? formatDate(st.deadline) : info.text;
+
+      const subDel = document.createElement('button');
+      subDel.className = 'sub-delete';
+      subDel.textContent = '✕';
+      subDel.title = '删除此小分支';
+      subDel.addEventListener('click', e => {
+        e.stopPropagation();
+        if (!hasPermission('delete_subtask')) return;
+        task.subtasks = task.subtasks.filter(s => s.id !== st.id);
+        renderAll();
+        save();
+      });
+
+      item.appendChild(check);
+      item.appendChild(text);
+      item.appendChild(deadline);
+      item.appendChild(subDel);
+      list.appendChild(item);
+    });
+
+    if (visibleSubtasks.length === 0 && task.subtasks.length > 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.style.cssText = 'padding:16px;font-size:0.85rem;';
+      empty.textContent = state.showFilter === 'pending' ? '✨ 全部完成！' : state.showFilter === 'done' ? '暂无已完成项' : '';
+      list.appendChild(empty);
+    }
+
+    body.appendChild(list);
+
+    // Add subtask trigger
+    const addTrigger = document.createElement('div');
+    addTrigger.className = 'add-subtask-trigger';
+    addTrigger.innerHTML = '<span style="font-size:1rem;">＋</span> 添加小分支';
+    addTrigger.addEventListener('click', e => {
+      e.stopPropagation();
+      openSubtaskModal(task);
+    });
+    body.appendChild(addTrigger);
+
+    card.appendChild(body);
+    return card;
+  }
+
+  /* ==================== SUBTASK MODAL ==================== */
+  const subtaskModalOverlay = $('subtaskModalOverlay');
+  const subtaskTextInput = $('subtaskTextInput');
+  const subtaskDateInput = $('subtaskDateInput');
+  let subtaskTargetTask = null;
+
+  function openSubtaskModal(task) {
+    subtaskTargetTask = task;
+    subtaskTextInput.value = '';
+    subtaskDateInput.value = todayStr();
+    subtaskModalOverlay.style.display = 'flex';
+    setTimeout(() => subtaskTextInput.focus(), 100);
+  }
+
+  function closeSubtaskModal() {
+    subtaskModalOverlay.style.display = 'none';
+    subtaskTargetTask = null;
+  }
+
+  function confirmSubtask() {
+    if (!hasPermission('add_subtask')) return;
+    const text = subtaskTextInput.value.trim();
+    if (!text) { subtaskTextInput.focus(); return; }
+    if (!subtaskTargetTask) return;
+
+    subtaskTargetTask.subtasks.push({
+      id: Date.now(),
+      text: text,
+      deadline: subtaskDateInput.value || todayStr(),
+      done: false,
+      completedBy: null,
+    });
+    closeSubtaskModal();
+    renderAll();
+    save();
+  }
+
+  $('subtaskConfirm').addEventListener('click', confirmSubtask);
+  $('subtaskCancel').addEventListener('click', closeSubtaskModal);
+  subtaskModalOverlay.addEventListener('click', e => {
+    if (e.target === subtaskModalOverlay) closeSubtaskModal();
+  });
+  subtaskTextInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') confirmSubtask();
+    if (e.key === 'Escape') closeSubtaskModal();
+  });
+  subtaskDateInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') confirmSubtask();
+    if (e.key === 'Escape') closeSubtaskModal();
+  });
+
+  /* ==================== CONFIRM DELETE MODAL ==================== */
+  const confirmModalOverlay = $('confirmModalOverlay');
+  const confirmMsg = $('confirmMsg');
+  let confirmCallback = null;
+
+  function showConfirm(msg, callback) {
+    confirmMsg.textContent = msg;
+    confirmCallback = callback;
+    confirmModalOverlay.style.display = 'flex';
+  }
+  function hideConfirm() {
+    confirmModalOverlay.style.display = 'none';
+    confirmCallback = null;
+  }
+  function doConfirm() {
+    if (confirmCallback) confirmCallback();
+    hideConfirm();
+  }
+
+  $('confirmOk').addEventListener('click', doConfirm);
+  $('confirmCancel').addEventListener('click', hideConfirm);
+  confirmModalOverlay.addEventListener('click', e => {
+    if (e.target === confirmModalOverlay) hideConfirm();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && confirmModalOverlay.style.display === 'flex') hideConfirm();
+    if (e.key === 'Escape' && subtaskModalOverlay.style.display === 'flex') closeSubtaskModal();
+  });
+
+  /* ==================== ADD TASK ==================== */
+  function addTask() {
+    if (!hasPermission('add_task')) return;
+    const text = addTaskInput.value.trim();
+    if (!text) return;
+    if (state.currentMemberId === 'all') return;
+
+    state.tasks.unshift({
+      id: Date.now(),
+      memberId: state.currentMemberId,
+      title: text,
+      done: false,
+      completedBy: null,
+      subtasks: [],
+    });
+    addTaskInput.value = '';
+    renderAll();
+    save();
+  }
+
+  $('addTaskBtn').addEventListener('click', addTask);
+  addTaskInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') addTask();
+  });
+
+  // Filter
+  document.querySelectorAll('#filterRow button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.showFilter = btn.dataset.show;
+      renderAll();
+      save();
+    });
+  });
+
+  /* ==================== FOOTER ==================== */
+  function renderFooter() {
+    const stats = countStats(state.currentMemberId);
+    let html = `📊 共 ${stats.total} 项 · ✅ ${stats.done} 完成 · ⏳ ${stats.pending} 待办`;
+    if (stats.overdue > 0) {
+      html += ` <span class="stat-overdue">· 🔴 超期 ${stats.overdue} 项</span>`;
+    }
+    footer.innerHTML = html;
+  }
+
+  /* ==================== COUNTDOWN AUTO REFRESH ==================== */
+  setInterval(() => {
+    let hasDeadlines = false;
+    for (const t of state.tasks) {
+      for (const s of t.subtasks) {
+        if (s.deadline && !s.done) { hasDeadlines = true; break; }
+      }
+      if (hasDeadlines) break;
+    }
+    if (hasDeadlines) {
+      dateDisplay.textContent = new Date().toLocaleDateString('zh-CN', {
+        year: 'numeric', month: 'long', day: 'numeric', weekday: 'long'
+      });
+      renderTaskArea();
+      renderFooter();
+    }
+  }, 60000);
+
+  /* ==================== PWA ==================== */
+  // Generate manifest
+  const manifest = {
+    name: '团队任务规划器', short_name: '团队任务', start_url: '.',
+    display: 'standalone', background_color: '#667eea', theme_color: '#667eea',
+    icons: [
+      { src: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192"><rect width="192" height="192" rx="38" fill="#667eea"/><text x="96" y="122" text-anchor="middle" font-size="96" font-family="sans-serif">📋</text></svg>'), sizes: '192x192', type: 'image/svg+xml' },
+      { src: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" rx="102" fill="#667eea"/><text x="256" y="326" text-anchor="middle" font-size="256" font-family="sans-serif">📋</text></svg>'), sizes: '512x512', type: 'image/svg+xml' }
+    ]
+  };
+  const manBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+  const manLink = document.createElement('link');
+  manLink.rel = 'manifest'; manLink.href = URL.createObjectURL(manBlob);
+  document.head.appendChild(manLink);
+
+  // Register service worker for offline caching
+  if ('serviceWorker' in navigator) {
+    const swCode = `
+      const CACHE = 'team-planner-v4';
+      self.addEventListener('install', e => {
+        e.waitUntil(caches.open(CACHE).then(c => c.addAll(['.'])));
+        self.skipWaiting();
+      });
+      self.addEventListener('fetch', e => {
+        e.respondWith(
+          caches.match(e.request).then(r => r || fetch(e.request).then(res => {
+            if (res.ok) { const clone = res.clone(); caches.open(CACHE).then(c => c.put(e.request, clone)); }
+            return res;
+          }))
+        );
+      });
+    `;
+    const swBlob = new Blob([swCode], { type: 'application/javascript' });
+    navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+  }
+
+  /* ==================== INIT ==================== */
+  (async function() {
+    await load();
+    subscribeToChanges();
+
+    const ident = currentIdentity();
+    if (ident && getMember(ident.memberId)) {
+      document.body.className = ident.tier === 'viewer' ? 'role-viewer' : 'role-admin';
+      if (ident.tier === 'viewer') {
+        state.currentMemberId = ident.memberId;
+      }
+      $('loginScreen').style.display = 'none';
+      $('registerScreen').style.display = 'none';
+      document.querySelector('.app').classList.add('logged-in');
+      renderAll();
+      if (state.currentMemberId !== 'all' && !(ident.tier === 'viewer')) {
+        setTimeout(() => addTaskInput.focus(), 200);
+      }
+    } else {
+      document.querySelector('.app').classList.remove('logged-in');
+      renderLogin();
+    }
+
+    console.log('✅ 团队任务规划器 v4 已就绪 · 多设备实时同步');
+    console.log('   👥 ' + MEMBERS.length + '位成员 · 每人独立PIN码 · Supabase实时同步 · PWA可安装');
+  })();
+})();
+</script>
+
+</body>
+</html>
